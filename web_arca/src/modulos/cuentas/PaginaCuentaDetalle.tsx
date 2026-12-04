@@ -173,7 +173,10 @@ export default function PaginaCuentaDetalle() {
 
       {permisos.registrar && (
         <AccionFija>
-          <Link to={`/cuentas/movimiento?cuenta=${c.id}`} className={claseBotonPrimario}>Registrar en esta cuenta</Link>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <Link to={`/cuentas/movimiento?cuenta=${c.id}`} className={claseBotonPrimario}>Registrar en esta cuenta</Link>
+            <Link to={`/cuentas/${c.id}/varios`} className={`${claseBotonPrimario} !bg-white !text-arca border-[1.5px] border-arca px-4`}>Varios</Link>
+          </div>
         </AccionFija>
       )}
       {hoja && (

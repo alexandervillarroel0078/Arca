@@ -134,6 +134,28 @@ class TraspasoCrear(MovimientoBase):
     cuenta_destino_id: int
 
 
+MAX_FILAS_VARIOS = 30
+
+
+class FilaVarios(PersonaIn):
+    """Una fila de la carga de varios: deposito, retiro o traspaso (nunca ajuste) de la cuenta de la ruta."""
+
+    tipo: Literal["deposito", "retiro", "traspaso"]
+    monto: Dinero = Field(allow_inf_nan=False)
+    comision: Dinero | None = Field(default=None, allow_inf_nan=False)  # solo retiro en cuenta cripto
+    cuenta_destino_id: int | None = None  # solo traspaso
+    fecha: date = Field(default_factory=hoy_la_paz)
+    hora: time | None = None  # como en el registro de uno: si la fecha es hoy y no viene, la hora actual
+    nota: str | None = nota_campo()
+
+
+class VariosCrear(BaseModel):
+    """Varios movimientos de UNA cuenta en una sola carga: se guardan todos o ninguno."""
+
+    uuid_cliente: UUID | None = None  # de la carga entera: reenviarla no duplica nada
+    filas: list[FilaVarios] = Field(min_length=1, max_length=MAX_FILAS_VARIOS)
+
+
 class MovimientoFechaEditar(BaseModel):
     """Lo UNICO que se corrige de un movimiento: su fecha y su hora (nunca en un ajuste por conteo). Nunca al futuro de La Paz.
 
@@ -247,3 +269,11 @@ class Catalogo(BaseModel):
     bancos: list[str]
     plataformas: list[str]
     aviso_nota: str
+
+
+class VariosOut(BaseModel):
+    """Lo creado por la carga, en su orden, cada uno con `saldo_resultante` de la cuenta; y el saldo final."""
+
+    movimientos: list[MovimientoCuentaOut]
+    saldo: str
+    deja_saldo_negativo: bool

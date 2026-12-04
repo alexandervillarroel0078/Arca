@@ -206,3 +206,28 @@ export const rechazarPago = (m: MovimientoCuenta, motivo: string) =>
     metodo: "POST",
     cuerpo: { motivo: motivo || null, version_base: m.version },
   });
+
+// ------------------------------------------------------------------ varios movimientos en una carga
+export type TipoFilaVarios = "deposito" | "retiro" | "traspaso";
+export interface FilaVariosEnvio extends Persona {
+  tipo: TipoFilaVarios;
+  monto: string;
+  comision?: string;
+  cuenta_destino_id?: number;
+  fecha: string;
+  hora?: string;
+  nota?: string;
+}
+export interface VariosResultado {
+  movimientos: MovimientoCuenta[];
+  saldo: string;
+  deja_saldo_negativo: boolean;
+}
+/** Error de una fila en el 422 de la carga (`fila` empieza en 0). */
+export interface ErrorFilaVarios {
+  fila: number;
+  detalle: string;
+}
+/** Varios depósitos, retiros y traspasos de UNA cuenta: el servidor guarda TODOS o NINGUNO. */
+export const registrarVarios = (cuenta: number, filas: FilaVariosEnvio[], uuid_cliente: string) =>
+  api<VariosResultado>(`/cuentas/${cuenta}/varios`, { metodo: "POST", cuerpo: { filas, uuid_cliente } });

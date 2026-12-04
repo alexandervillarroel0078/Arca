@@ -14,6 +14,7 @@ import PaginaCuentaDetalle from "./modulos/cuentas/PaginaCuentaDetalle";
 import PaginaCuentaForm from "./modulos/cuentas/PaginaCuentaForm";
 import PaginaCuentas from "./modulos/cuentas/PaginaCuentas";
 import PaginaMovimientoNuevo from "./modulos/cuentas/PaginaMovimientoNuevo";
+import PaginaMovimientosVarios from "./modulos/cuentas/PaginaMovimientosVarios";
 import PaginaCategoriaNueva from "./modulos/familia/PaginaCategoriaNueva";
 import PaginaCategorias from "./modulos/familia/PaginaCategorias";
 import PaginaMiFamilia from "./modulos/familia/PaginaMiFamilia";
@@ -61,6 +62,7 @@ function Rutas() {
         <Route path="cuentas/movimiento" element={<PaginaMovimientoNuevo />} />
         <Route path="cuentas/:id" element={<PaginaCuentaDetalle />} />
         <Route path="cuentas/:id/editar" element={<PaginaCuentaForm />} />
+        <Route path="cuentas/:id/varios" element={<PaginaMovimientosVarios />} />
         <Route path="familia/mi-familia" element={<PaginaMiFamilia />} />
         <Route path="familia/miembros" element={<PaginaMiembros />} />
         <Route path="familia/miembros/nuevo" element={<PaginaMiembroNuevo />} />

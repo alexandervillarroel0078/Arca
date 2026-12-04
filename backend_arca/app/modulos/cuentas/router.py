@@ -9,7 +9,7 @@ from app.modulos.cuentas import service
 from app.modulos.cuentas.schemas import (
     AjusteCrear, Catalogo, ConfirmarIn, CuentaCrear, CuentaEditar, CuentaFuenteOut, CuentaOut, CuentasOut,
     DepositoCrear, MovimientoCuentaOut, MovimientoFechaEditar, PorConfirmarResumen, RechazarIn, RetiroCrear,
-    TraspasoCrear,
+    TraspasoCrear, VariosCrear, VariosOut,
 )
 from app.modulos.visibilidad.cambios import VisibilidadCambiar
 
@@ -165,6 +165,15 @@ def deposito(cuenta_id: int, datos: DepositoCrear, db: DbSession, ctx: Ctx, resp
 def retiro(cuenta_id: int, datos: RetiroCrear, db: DbSession, ctx: Ctx, response: Response):
     """Retiro. En cuentas cripto admite `comision` de red, que se descuenta además del monto."""
     salida, creado = service.registrar_retiro(db, ctx, cuenta_id, datos)
+    if not creado:
+        response.status_code = 200
+    return salida
+
+
+@router.post("/{cuenta_id}/varios", response_model=VariosOut, status_code=201)
+def varios(cuenta_id: int, datos: VariosCrear, db: DbSession, ctx: Ctx, response: Response):
+    """Varios depósitos, retiros y traspasos de la cuenta en una sola carga: se guardan TODOS o ninguno."""
+    salida, creado = service.registrar_varios(db, ctx, cuenta_id, datos)
     if not creado:
         response.status_code = 200
     return salida

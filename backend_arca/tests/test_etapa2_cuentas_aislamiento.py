@@ -23,6 +23,7 @@ def _rutas_con_ids(a, d, b):
         ("POST", f"/api/cuentas/{a}/depositos", {"monto": "1"}),
         ("POST", f"/api/cuentas/{a}/retiros", {"monto": "1"}),
         ("POST", f"/api/cuentas/{a}/ajustes", {"saldo_declarado": "1"}),
+        ("POST", f"/api/cuentas/{a}/varios", {"filas": [{"tipo": "deposito", "monto": "1"}]}),
         ("GET", f"/api/cuentas/movimientos/{d}", None),
         ("POST", f"/api/cuentas/movimientos/{d}/anular", {}),
         ("POST", f"/api/cuentas/movimientos/{d}/reactivar", {}),
@@ -118,7 +119,7 @@ def test_personas_elegidas_ven_pero_no_registran(client):
     assert client.get(f"/api/historial?entidad=cuenta&entidad_id={a}", headers=e).status_code == 200
     ficha = client.get(f"/api/cuentas/{a}", headers=e).json()
     assert ficha["puede_registrar"] is False and ficha["compartido_con"] == []  # la lista solo la ve el dueno
-    for que, cuerpo in (("depositos", {"monto": "1"}), ("retiros", {"monto": "1"}), ("ajustes", {"saldo_declarado": "1"})):
+    for que, cuerpo in (("depositos", {"monto": "1"}), ("retiros", {"monto": "1"}), ("ajustes", {"saldo_declarado": "1"}), ("varios", {"filas": [{"tipo": "deposito", "monto": "1"}]})):
         assert client.post(f"/api/cuentas/{a}/{que}", headers=e, json=cuerpo).status_code == 403
     assert client.post(f"/api/cuentas/movimientos/{dep}/anular", headers=e, json={}).status_code == 403
     assert client.patch(f"/api/cuentas/{a}", headers=e, json={"nombre": "x"}).status_code == 403
@@ -160,7 +161,7 @@ def test_el_admin_no_registra_en_una_cuenta_de_la_familia_aunque_la_vea(client):
     a = cuenta(client, m.h["dueno"], visibilidad="familia")["id"]
     ad = m.h["admin"]
     assert client.get(f"/api/cuentas/{a}", headers=ad).status_code == 200
-    for que, cuerpo in (("depositos", {"monto": "1"}), ("retiros", {"monto": "1"}), ("ajustes", {"saldo_declarado": "9"})):
+    for que, cuerpo in (("depositos", {"monto": "1"}), ("retiros", {"monto": "1"}), ("ajustes", {"saldo_declarado": "9"}), ("varios", {"filas": [{"tipo": "deposito", "monto": "1"}]})):
         assert client.post(f"/api/cuentas/{a}/{que}", headers=ad, json=cuerpo).status_code == 403
     assert client.patch(f"/api/cuentas/{a}", headers=ad, json={"nombre": "x"}).status_code == 403
     assert client.post(f"/api/cuentas/{a}/anular", headers=ad, json={}).status_code == 403

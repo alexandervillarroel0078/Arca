@@ -17,6 +17,7 @@ Reglas clave (ver tambien `monedas.py`, `nombres.py` y `visibilidad/service.py`)
 """
 from datetime import date, time, timedelta
 from decimal import Decimal
+from uuid import UUID, uuid5
 
 from fastapi import HTTPException
 from sqlalchemy import and_, case, exists, func, or_, select
@@ -34,7 +35,7 @@ from app.modulos.cuentas.monedas import (
 from app.modulos.cuentas.schemas import (
     AjusteCrear, Catalogo, CuentaCrear, CuentaEditar, CuentaFuenteOut, CuentaOut, CuentasOut, DepositoCrear,
     MovimientoCuentaOut, MovimientoFechaEditar, PersonaIn, PorConfirmarResumen, RechazoAviso, RetiroCrear, TotalMoneda,
-    TraspasoCrear,
+    TraspasoCrear, VariosCrear, VariosOut,
 )
 from app.modulos.familia.models import Miembro
 from app.modulos.historial import service as historial
@@ -496,23 +497,17 @@ def _nuevo(ctx: Contexto, uuid_txt: str | None, cuenta: Cuenta, tipo: str, **cam
     )
 
 
-def registrar_deposito(db: Session, ctx: Contexto, cuenta_id: int, d: DepositoCrear) -> tuple[MovimientoCuentaOut, bool]:
-    uuid_txt = str(d.uuid_cliente) if d.uuid_cliente else None
-    if p := _previo(db, ctx, uuid_txt):
-        return p
-    c = _preparar(db, ctx, [cuenta_id])[cuenta_id]
+# Las funciones `_armar_*` validan y construyen el movimiento SIN guardarlo (sobre cuentas ya bloqueadas por el que
+# llama): las usan tanto el registro de uno (`registrar_*`) como la carga de varios (`registrar_varios`).
+def _armar_deposito(db: Session, ctx: Contexto, c: Cuenta, d, uuid_txt: str | None) -> tuple[CM, dict]:
     validar_monto(d.monto, c.moneda)
     hora = _hora_valida(d.fecha, d.hora)
     persona = _persona(db, ctx, d)
     m = _nuevo(ctx, uuid_txt, c, "deposito", monto=d.monto, fecha=d.fecha, hora=hora, nota=d.nota, **persona)
-    return _guardar(db, ctx, m, persona, c)
+    return m, persona
 
 
-def registrar_retiro(db: Session, ctx: Contexto, cuenta_id: int, d: RetiroCrear) -> tuple[MovimientoCuentaOut, bool]:
-    uuid_txt = str(d.uuid_cliente) if d.uuid_cliente else None
-    if p := _previo(db, ctx, uuid_txt):
-        return p
-    c = _preparar(db, ctx, [cuenta_id])[cuenta_id]
+def _armar_retiro(db: Session, ctx: Contexto, c: Cuenta, d, uuid_txt: str | None) -> tuple[CM, dict]:
     validar_monto(d.monto, c.moneda)
     if d.comision is not None:
         if c.tipo != "cripto":
@@ -523,6 +518,37 @@ def registrar_retiro(db: Session, ctx: Contexto, cuenta_id: int, d: RetiroCrear)
     m = _nuevo(
         ctx, uuid_txt, c, "retiro", monto=d.monto, comision=d.comision, fecha=d.fecha, hora=hora, nota=d.nota, **persona
     )
+    return m, persona
+
+
+def _armar_traspaso(db: Session, ctx: Contexto, origen: Cuenta, destino: Cuenta, d, uuid_txt: str | None) -> tuple[CM, dict]:
+    if origen.moneda != destino.moneda:
+        raise HTTPException(status_code=422, detail="Solo se puede traspasar entre cuentas de la misma moneda")
+    validar_monto(d.monto, origen.moneda)
+    hora = _hora_valida(d.fecha, d.hora)
+    persona = _persona(db, ctx, d)
+    m = _nuevo(
+        ctx, uuid_txt, origen, "traspaso", cuenta_destino_id=destino.id, monto=d.monto, fecha=d.fecha, hora=hora,
+        nota=d.nota, **persona,
+    )
+    return m, persona
+
+
+def registrar_deposito(db: Session, ctx: Contexto, cuenta_id: int, d: DepositoCrear) -> tuple[MovimientoCuentaOut, bool]:
+    uuid_txt = str(d.uuid_cliente) if d.uuid_cliente else None
+    if p := _previo(db, ctx, uuid_txt):
+        return p
+    c = _preparar(db, ctx, [cuenta_id])[cuenta_id]
+    m, persona = _armar_deposito(db, ctx, c, d, uuid_txt)
+    return _guardar(db, ctx, m, persona, c)
+
+
+def registrar_retiro(db: Session, ctx: Contexto, cuenta_id: int, d: RetiroCrear) -> tuple[MovimientoCuentaOut, bool]:
+    uuid_txt = str(d.uuid_cliente) if d.uuid_cliente else None
+    if p := _previo(db, ctx, uuid_txt):
+        return p
+    c = _preparar(db, ctx, [cuenta_id])[cuenta_id]
+    m, persona = _armar_retiro(db, ctx, c, d, uuid_txt)
     return _guardar(db, ctx, m, persona, c)
 
 
@@ -557,16 +583,139 @@ def registrar_traspaso(db: Session, ctx: Contexto, d: TraspasoCrear) -> tuple[Mo
         raise HTTPException(status_code=422, detail="El origen y el destino deben ser cuentas distintas")
     cuentas = _preparar(db, ctx, [d.cuenta_id, d.cuenta_destino_id])
     origen, destino = cuentas[d.cuenta_id], cuentas[d.cuenta_destino_id]
-    if origen.moneda != destino.moneda:
-        raise HTTPException(status_code=422, detail="Solo se puede traspasar entre cuentas de la misma moneda")
-    validar_monto(d.monto, origen.moneda)
-    hora = _hora_valida(d.fecha, d.hora)
-    persona = _persona(db, ctx, d)
-    m = _nuevo(
-        ctx, uuid_txt, origen, "traspaso", cuenta_destino_id=destino.id, monto=d.monto, fecha=d.fecha, hora=hora,
-        nota=d.nota, **persona,
-    )
+    m, persona = _armar_traspaso(db, ctx, origen, destino, d, uuid_txt)
     return _guardar(db, ctx, m, persona, origen)
+
+
+# ------------------------------------------------------------------ varios movimientos en una carga
+def _uuids_varios(lote: UUID | None, n: int) -> list[str | None]:
+    """El UUID de cada fila se deriva del de la carga: reenviar la misma carga encuentra los mismos movimientos."""
+    if lote is None:
+        return [None] * n
+    return [str(uuid5(lote, f"fila-{i}")) for i in range(n)]
+
+
+def _varios_previos(db: Session, ctx: Contexto, cuenta_id: int, lote: UUID | None, n: int) -> list[CM] | None:
+    """Idempotencia de la carga entera. Como se guarda todo o nada, o existen TODAS sus filas o ninguna. Se busca
+    tambien la fila SIGUIENTE a la ultima: si existe, la carga original era mas larga (es otra carga: 409)."""
+    if lote is None:
+        return None
+    buscados = _uuids_varios(lote, n + 1)
+    uuids = buscados[:n]
+    previos = db.scalars(select(CM).where(CM.familia_id == ctx.familia_id, CM.uuid_cliente.in_(buscados))).all()
+    if not previos:
+        return None
+    por_uuid = {m.uuid_cliente: m for m in previos}
+    if (
+        len(por_uuid) != n or buscados[-1] in por_uuid
+        or any(m.cuenta_id != cuenta_id for m in previos)
+        or not all(vis.puede_ver_mov_cuenta(db, ctx, m) for m in previos)
+    ):
+        raise HTTPException(status_code=409, detail="Ese identificador ya fue usado")
+    return [por_uuid[u] for u in uuids]
+
+
+def _salida_varios(db: Session, ctx: Contexto, c: Cuenta, movs: list[CM]) -> VariosOut:
+    """Cada movimiento con el saldo de la cuenta justo despues de el (en el orden de la carga) y el saldo final."""
+    final = saldos(db, [c])[c.id]
+    contados = [m for m in movs if not m.anulado and m.estado == "confirmado"]
+    corriendo = final - sum((efecto_en(m, c.id) for m in contados), Decimal(0))
+    resultado = {}
+    for m in movs:
+        if m in contados:
+            corriendo += efecto_en(m, c.id)
+        resultado[m.id] = corriendo
+    return VariosOut(
+        movimientos=armar_movimientos(db, ctx, movs, cuenta_ref=c.id, resultado=resultado),
+        saldo=texto(final, c.moneda), deja_saldo_negativo=final < 0,
+    )
+
+
+def _error_fila(errores: list[dict], i: int, e: HTTPException) -> None:
+    errores.append({"fila": i, "detalle": e.detail if isinstance(e.detail, str) else str(e.detail)})
+
+
+def registrar_varios(db: Session, ctx: Contexto, cuenta_id: int, d: VariosCrear) -> tuple[VariosOut, bool]:
+    """Varios depositos, retiros y traspasos de UNA cuenta en una sola transaccion: TODO O NADA.
+
+    Mismas reglas que registrar uno por uno (permisos, cuenta activa, montos, fecha y hora, persona). Los errores de la
+    cuenta misma (404/403/400) cortan todo; los de una fila se juntan y se devuelven todos en un 422 con
+    `detail = {"mensaje", "filas": [{"fila", "detalle"}]}` (`fila` empieza en 0). Los ajustes no entran: dependen del
+    saldo exacto del momento y se registran de a uno."""
+    uuids = _uuids_varios(d.uuid_cliente, len(d.filas))
+    c = db.get(Cuenta, cuenta_id)
+    vis.exigir_ver(db, ctx, c, "Cuenta")
+    if (previos := _varios_previos(db, ctx, cuenta_id, d.uuid_cliente, len(d.filas))) is not None:
+        return _salida_varios(db, ctx, c, previos), False
+    _exigir_registrar(ctx, [c])
+
+    errores: list[dict] = []
+    # 1) destinos de traspaso: que existan, los veas y puedas registrar en ellos (sin bloquear todavia)
+    destinos_ok: set[int] = set()
+    for i, f in enumerate(d.filas):
+        if f.tipo != "traspaso":
+            if f.cuenta_destino_id is not None:
+                errores.append({"fila": i, "detalle": "Solo un traspaso lleva cuenta destino"})
+            continue
+        if f.cuenta_destino_id is None:
+            errores.append({"fila": i, "detalle": "Elige la cuenta destino del traspaso"})
+            continue
+        if f.cuenta_destino_id == cuenta_id:
+            errores.append({"fila": i, "detalle": "El origen y el destino deben ser cuentas distintas"})
+            continue
+        try:
+            destino = db.get(Cuenta, f.cuenta_destino_id)
+            vis.exigir_ver(db, ctx, destino, "Cuenta")
+            _exigir_registrar(ctx, [destino])
+        except HTTPException as e:
+            _error_fila(errores, i, e)
+            continue
+        destinos_ok.add(f.cuenta_destino_id)
+    for i, f in enumerate(d.filas):
+        if f.comision is not None and f.tipo != "retiro":
+            errores.append({"fila": i, "detalle": "Solo un retiro lleva comisión de red"})
+
+    # 2) bloqueo de TODAS las cuentas de una vez, en orden de id (como un traspaso)
+    bloqueadas = _bloquear(db, [cuenta_id, *destinos_ok])
+    origen = bloqueadas[cuenta_id]
+    _exigir_cuenta_activa(origen)
+
+    # 3) cada fila con las mismas validaciones que el registro de uno
+    armados: list[tuple[CM, dict]] = []
+    for i, f in enumerate(d.filas):
+        if any(e["fila"] == i for e in errores):
+            continue
+        try:
+            if f.tipo == "deposito":
+                armados.append(_armar_deposito(db, ctx, origen, f, uuids[i]))
+            elif f.tipo == "retiro":
+                armados.append(_armar_retiro(db, ctx, origen, f, uuids[i]))
+            else:
+                destino = bloqueadas[f.cuenta_destino_id]
+                if destino.anulado:
+                    raise HTTPException(status_code=400, detail="La cuenta destino está anulada: reactívala antes de usarla")
+                armados.append(_armar_traspaso(db, ctx, origen, destino, f, uuids[i]))
+        except HTTPException as e:
+            _error_fila(errores, i, e)
+
+    if errores:
+        db.rollback()  # suelta los bloqueos: no se guarda nada
+        errores.sort(key=lambda e: e["fila"])
+        n = len({e["fila"] for e in errores})
+        raise HTTPException(status_code=422, detail={
+            "mensaje": f"No se guardó nada: {'1 fila tiene' if n == 1 else f'{n} filas tienen'} errores",
+            "filas": errores,
+        })
+
+    for m, _ in armados:
+        db.add(m)
+    db.flush()
+    for m, persona in armados:
+        historial.registrar(
+            db, ctx.familia_id, ctx.usuario.id, "cuenta_mov", m.id, "crear", _cambios_mov(db, m, _nombre_persona(db, persona))
+        )
+    db.commit()
+    return _salida_varios(db, ctx, origen, [m for m, _ in armados]), True
 
 
 def _ver_movimiento(db: Session, ctx: Contexto, mov_id: int) -> CM:
