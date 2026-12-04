@@ -154,8 +154,8 @@ Lo que está en producción hoy. Las secciones 1 a 3 describen la arquitectura s
 El MCP de Render no admite `rootDir`, así que los comandos entran a la carpeta:
 | Servicio | Build | Start / publicación |
 |---|---|---|
-| Backend | `cd backend_arca && pip install -r requirements.txt` | `cd backend_arca && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
-| Frontend | `cd web_arca && npm install && npm run build` | directorio de publicación: `web_arca/dist` |
+| Backend | `cd backend_arca && pip install -r requirements.txt` | `cd backend_arca && uvicorn app.main:app --host 0.0.0.0 --port $PORT` (**sin** `alembic`: las migraciones se corren desde la PC, ver "Migraciones a Supabase") |
+| Frontend | `cd web_arca && npm ci && npm run build` | directorio de publicación: `web_arca/dist` |
 
 ### Regla de rewrite (SPA)
 `/*` → `/index.html` (acción *Rewrite*), configurada **a mano en el dashboard de `arca-web`**. Sin ella, recargar `/apoyos` u otra ruta da 404.

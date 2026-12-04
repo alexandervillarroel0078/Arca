@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 /**
@@ -11,14 +11,22 @@ export function useVolver(fallback: string) {
   return () => (key !== "default" ? navegar(-1) : navegar(fallback, { replace: true }));
 }
 
-/** Encabezado de las pantallas internas: "‹ Volver" y el titulo. */
-export default function Encabezado({ titulo, volverA, derecha }: { titulo: string; volverA: string; derecha?: ReactNode }) {
+/**
+ * Encabezado de las pantallas internas: "‹ Volver" y el titulo. `antesDeVolver` permite preguntar antes de salir
+ * (p. ej. con algo escrito sin guardar): recibe la salida y decide si llamarla.
+ */
+export default function Encabezado({ titulo, volverA, derecha, antesDeVolver }: {
+  titulo: string;
+  volverA: string;
+  derecha?: ReactNode;
+  antesDeVolver?: (seguir: () => void) => void;
+}) {
   const volver = useVolver(volverA);
   return (
     <header className="space-y-1">
       <button
         type="button"
-        onClick={volver}
+        onClick={() => (antesDeVolver ? antesDeVolver(volver) : volver())}
         aria-label="Volver"
         className="-ml-2 min-h-[44px] px-2 flex items-center gap-1 text-arca font-semibold rounded-xl active:bg-arca-claro"
       >
@@ -32,8 +40,20 @@ export default function Encabezado({ titulo, volverA, derecha }: { titulo: strin
   );
 }
 
-/** Boton principal fijo abajo (encima de la barra de navegacion). Deja un espacio al final para no tapar el contenido. */
+/** Lo que tapan abajo la barra de navegacion (72px) y la accion fija (~92px, ~120px con una linea de resumen), con aire. */
+export const ALTO_TAPADO_ABAJO = "calc(200px + env(safe-area-inset-bottom))";
+
+/**
+ * Boton principal fijo abajo (encima de la barra de navegacion). Deja un espacio al final para no tapar el contenido y,
+ * mientras esta en pantalla, el foco con teclado o un desplazamiento a un elemento lo dejan por encima de la barra.
+ */
 export function AccionFija({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    const raiz = document.documentElement;
+    const antes = raiz.style.scrollPaddingBottom;
+    raiz.style.scrollPaddingBottom = ALTO_TAPADO_ABAJO;
+    return () => { raiz.style.scrollPaddingBottom = antes; };
+  }, []);
   return (
     <>
       <div aria-hidden className="h-24" />

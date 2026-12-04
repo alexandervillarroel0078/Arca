@@ -4,6 +4,7 @@ import { useAviso } from "../../core/Aviso";
 import Encabezado, { AccionFija } from "../../core/Encabezado";
 import { ahoraLaPaz, hoyLaPazISO } from "../../core/formato";
 import { Boton, Campo, Cargando, ErrorCaja, Vacio, claseInput, useCarga } from "../../core/ui";
+import { useSalidaProtegida } from "../../core/useSalidaProtegida";
 import { nuevoUuid } from "../../core/uuid";
 import { listarMiembros } from "../familia/api";
 import {
@@ -50,6 +51,9 @@ export default function PaginaMovimientoNuevo() {
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
   const uuid = useRef(nuevoUuid()); // reintentar el mismo envío no duplica el movimiento
   const inicializado = useRef(false);
+  // salir con algo escrito pregunta (lo elegido por defecto, como tipo, cuenta o fecha, no cuenta como escrito)
+  const escrito = [monto, comision, saldoReal, nota, otra].some((t) => t.trim() !== "");
+  const salida = useSalidaProtegida(escrito, "Se perderá el movimiento que estás escribiendo.");
 
   const cuentas = cuentasQ.datos?.cuentas ?? [];
   const registrables = cuentasRegistrables(cuentas);
@@ -180,7 +184,8 @@ export default function PaginaMovimientoNuevo() {
 
   return (
     <div className="space-y-4">
-      <Encabezado titulo="Nuevo movimiento" volverA={cuenta ? `/cuentas/${cuenta.id}` : "/cuentas"} />
+      <Encabezado titulo="Nuevo movimiento" volverA={cuenta ? `/cuentas/${cuenta.id}` : "/cuentas"} antesDeVolver={salida.antesDeVolver} />
+      {salida.dialogo}
 
       <div>
         <span id="etiqueta-tipo-mov" className="block text-sm font-semibold text-stone-600 mb-1.5">Tipo de movimiento</span>

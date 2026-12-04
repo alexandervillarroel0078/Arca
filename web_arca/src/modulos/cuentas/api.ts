@@ -231,3 +231,30 @@ export interface ErrorFilaVarios {
 /** Varios depósitos, retiros y traspasos de UNA cuenta: el servidor guarda TODOS o NINGUNO. */
 export const registrarVarios = (cuenta: number, filas: FilaVariosEnvio[], uuid_cliente: string) =>
   api<VariosResultado>(`/cuentas/${cuenta}/varios`, { metodo: "POST", cuerpo: { filas, uuid_cliente } });
+
+// ------------------------------------------------------------------ resumen por tramos (gráficas de la cuenta)
+/** Cómo se agrupan las gráficas: tramos CALENDARIO (la semana va de lunes a domingo). */
+export type Agrupacion = "dia" | "semana" | "mes" | "anio";
+
+/** Un tramo de la cuenta: solo movimientos activos y confirmados (como el saldo). Montos como texto. */
+export interface TramoCuenta {
+  inicio: string; // "AAAA-MM-DD", primer día del tramo
+  fin: string; // último día del tramo (puede ser posterior a hoy en el tramo actual)
+  entro: string; // depósitos
+  salio: string; // retiros (con comisión de red)
+  traspasos_entrada: string;
+  traspasos_salida: string;
+  ajustes: string; // neto, con signo
+  variacion: string;
+  saldo_cierre: string;
+  saldo_negativo: boolean;
+}
+export interface ResumenCuenta {
+  cuenta_id: number;
+  moneda: Cuenta["moneda"];
+  agrupar: Agrupacion;
+  tramos: TramoCuenta[]; // del más antiguo al actual
+  saldo: string;
+}
+export const resumenCuenta = (cuenta: number, agrupar: Agrupacion, cantidad: number) =>
+  api<ResumenCuenta>(`/cuentas/${cuenta}/resumen?agrupar=${agrupar}&cantidad=${cantidad}`);

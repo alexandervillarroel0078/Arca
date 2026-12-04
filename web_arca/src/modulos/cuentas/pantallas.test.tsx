@@ -13,6 +13,7 @@ import PaginaCuentaDetalle from "./PaginaCuentaDetalle";
 import PaginaCuentaForm from "./PaginaCuentaForm";
 import PaginaCuentas from "./PaginaCuentas";
 import PaginaMovimientoNuevo from "./PaginaMovimientoNuevo";
+import { diaAnterior } from "./varios";
 
 vi.mock("./api");
 const sesion = vi.hoisted(() => ({ usuario: null as Yo | null, salir: vi.fn(), actualizarUsuario: vi.fn() }));
@@ -53,8 +54,12 @@ describe("Inicio de Cuentas", () => {
     expect(screen.getByTestId("total-USD")).toHaveTextContent("USD 20.00");
     expect(screen.getByTestId("total-BTC")).toHaveTextContent("BTC 0.00012345");
     expect(screen.getByTestId("aviso-privadas")).toHaveTextContent("Incluye tus 2 cuentas privadas");
-    expect(screen.getByRole("link", { name: "Nueva cuenta" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Registrar movimiento" })).toBeInTheDocument();
+    // lo de todos los días primero y en verde; crear una cuenta queda como secundario
+    const registrar = screen.getByRole("link", { name: "Registrar movimiento" });
+    const nueva = screen.getByRole("link", { name: "Nueva cuenta" });
+    expect(registrar.compareDocumentPosition(nueva) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(registrar.className).toContain("bg-arca");
+    expect(nueva.className).toContain("bg-white");
   });
 
   it("sin cuentas privadas no hay aviso; si no puedes registrar en ninguna, no hay «Registrar movimiento»", async () => {
@@ -63,6 +68,7 @@ describe("Inicio de Cuentas", () => {
     await screen.findByTestId("fila-cuenta");
     expect(screen.queryByTestId("aviso-privadas")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Registrar movimiento" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Nueva cuenta" }).className).toContain("bg-arca"); // entonces crear es lo principal
   });
 
   it("una cuenta muestra banco, tipo y últimos 4 dígitos; el saldo negativo va en rojo con aviso (no solo color)", async () => {
@@ -70,6 +76,7 @@ describe("Inicio de Cuentas", () => {
     renderPantalla(<PaginaCuentas />, { ruta: "/cuentas" });
     const fila = await screen.findByTestId("fila-cuenta");
     expect(fila).toHaveTextContent("Banco Unión · Caja de ahorro · •••• 4821");
+    expect(within(fila).getByText("Caja")).not.toHaveClass("truncate"); // el nombre se lee completo
     const saldo = within(fila).getByTestId("saldo-cuenta");
     expect(saldo).toHaveTextContent("-Bs 15.00");
     expect(saldo).toHaveAttribute("data-negativo", "true");
@@ -99,11 +106,20 @@ describe("Detalle de cuenta: los botones salen de lo que dice la API", () => {
     return { menu, textos: within(menu).getAllByRole("menuitem").map((i) => i.textContent) };
   };
 
+  /** Abre el menú "⋯" de la cuenta y devuelve los textos de sus acciones. */
+  const menuCuenta = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Opciones de la cuenta" }));
+    const menu = screen.getByRole("menu");
+    const textos = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
+    await userEvent.keyboard("{Escape}");
+    return textos;
+  };
+
   it("dueño: registrar, editar, anular cuenta y anular movimientos", async () => {
     await abrir();
     expect(screen.getByRole("link", { name: "Registrar en esta cuenta" })).toHaveAttribute("href", "/cuentas/movimiento?cuenta=1");
-    expect(screen.getByRole("link", { name: "Editar" })).toHaveAttribute("href", "/cuentas/1/editar");
-    expect(screen.getByRole("button", { name: "Anular cuenta" })).toBeInTheDocument();
+    expect(await menuCuenta()).toEqual(["Historial", "Editar", "Anular cuenta"]);
+    expect(screen.queryByRole("button", { name: "Anular cuenta" })).not.toBeInTheDocument(); // ya no suelto en la tarjeta
     const { menu } = await abrirMenu();
     expect(within(menu).getByRole("menuitem", { name: "Anular" })).toBeInTheDocument();
   });
@@ -111,8 +127,7 @@ describe("Detalle de cuenta: los botones salen de lo que dice la API", () => {
   it("encargado: registra y anula movimientos, pero no edita ni anula la cuenta", async () => {
     await abrir(cuentaDe({ es_dueno: false, puede_registrar: true }));
     expect(screen.getByRole("link", { name: "Registrar en esta cuenta" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Anular cuenta" })).not.toBeInTheDocument();
+    expect(await menuCuenta()).toEqual(["Historial"]);
     const { menu } = await abrirMenu();
     expect(within(menu).getByRole("menuitem", { name: "Anular" })).toBeInTheDocument();
   });
@@ -120,7 +135,7 @@ describe("Detalle de cuenta: los botones salen de lo que dice la API", () => {
   it("miembro que solo ve (también el admin si no es dueño ni encargado): ningún botón de registrar, editar ni anular", async () => {
     await abrir(cuentaDe({ es_dueno: false, puede_registrar: false }), [mov({ id: 7, puede_registrar: false })]);
     expect(screen.queryByRole("link", { name: "Registrar en esta cuenta" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
+    expect(await menuCuenta()).toEqual(["Historial"]);
     expect(screen.queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument();
     const { textos } = await abrirMenu();
     expect(textos).toEqual(["Historial"]); // ver sí; ni anular, ni reactivar, ni cambiar fecha
@@ -133,6 +148,13 @@ describe("Detalle de cuenta: los botones salen de lo que dice la API", () => {
     expect(screen.getByTestId("fila-movimiento")).toHaveTextContent("Traspaso desde otra cuenta");
     const { textos } = await abrirMenu();
     expect(textos).toEqual(["Historial"]); // sin permiso en ambas cuentas: solo Historial
+  });
+
+  it("Editar del menú de la cuenta lleva al formulario", async () => {
+    await abrir();
+    await userEvent.click(screen.getByRole("button", { name: "Opciones de la cuenta" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Editar" }));
+    expect(await screen.findByTestId("ruta-actual")).toHaveTextContent("/cuentas/1/editar");
   });
 
   it("saldo negativo: rojo, con aviso, sin bloquear el botón de registrar", async () => {
@@ -151,8 +173,21 @@ describe("Detalle de cuenta: los botones salen de lo que dice la API", () => {
     ]);
     expect(screen.getByTestId("entro")).toHaveTextContent("Bs 100.00");
     expect(screen.getByTestId("salio")).toHaveTextContent("Bs 21.00");
-    expect(screen.getByTestId("aparte")).toHaveTextContent("traspasos -Bs 40.00");
-    expect(screen.getByTestId("aparte")).toHaveTextContent("ajustes por conteo Bs 3.00");
+    expect(screen.getByTestId("aparte")).toHaveTextContent("Traspasos-Bs 40.00");
+    expect(screen.getByTestId("aparte")).toHaveTextContent("Ajustes por conteoBs 3.00");
+    expect(screen.getByTestId("entro")).toHaveClass("whitespace-nowrap"); // un monto grande no se parte en dos líneas
+  });
+
+  it("sin traspasos ni ajustes no se muestra lo aparte; con solo uno, solo ese", async () => {
+    await abrir(cuentaDe(), [mov({ id: 1, tipo: "deposito", efecto: "100.00" })]);
+    expect(screen.getByTestId("entro")).toHaveTextContent("Bs 100.00");
+    expect(screen.queryByTestId("aparte")).not.toBeInTheDocument();
+  });
+
+  it("solo ajustes: la fila de traspasos no aparece", async () => {
+    await abrir(cuentaDe(), [mov({ id: 4, tipo: "ajuste", sentido: "entrada", efecto: "3.00", saldo_declarado: "10.00" })]);
+    expect(screen.getByTestId("aparte")).toHaveTextContent("Ajustes por conteo");
+    expect(screen.getByTestId("aparte")).not.toHaveTextContent("Traspasos");
   });
 
   it("el servidor manda: si rechaza anular (403), la pantalla se vuelve a pedir y se avisa", async () => {
@@ -394,5 +429,77 @@ describe("Nueva cuenta / editar", () => {
     expect(await screen.findByTestId("aviso-fijo")).toBeInTheDocument();
     expect(screen.getByLabelText("Moneda")).toBeDisabled();
     expect(screen.getByLabelText(/Saldo inicial/)).toBeDisabled();
+  });
+});
+
+describe("Detalle: movimientos agrupados por día", () => {
+  it("un título por día (Hoy, Ayer o «lun 1 dic») con el neto; los anulados no suman al neto", async () => {
+    const hoy = hoyLaPazISO();
+    const ayer = diaAnterior(hoy);
+    lista([cuentaDe()]);
+    m.obtenerCuenta.mockResolvedValue(cuentaDe());
+    m.listarMovimientosCuentas.mockResolvedValue([
+      mov({ id: 1, fecha: hoy, tipo: "deposito", efecto: "100.00" }),
+      mov({ id: 2, fecha: hoy, tipo: "retiro", efecto: "-30.00" }),
+      mov({ id: 3, fecha: ayer, tipo: "retiro", efecto: "-5.00" }),
+      mov({ id: 4, fecha: ayer, tipo: "deposito", efecto: "999.00", anulado: true }),
+    ]);
+    renderPantalla(<PaginaCuentaDetalle />, { ruta: "/cuentas/1", patron: "/cuentas/:id" });
+    await screen.findAllByTestId("fila-movimiento");
+    await userEvent.click(screen.getByRole("switch", { name: "Ver anulados" }));
+    const dias = screen.getAllByTestId("dia-movimientos");
+    expect(dias).toHaveLength(2);
+    expect(dias[0]).toHaveAccessibleName("Hoy");
+    expect(within(dias[0]).getAllByTestId("fila-movimiento")).toHaveLength(2);
+    expect(within(dias[0]).getByTestId("neto-dia")).toHaveTextContent("Neto +Bs 70.00");
+    expect(dias[1]).toHaveAccessibleName("Ayer");
+    expect(within(dias[1]).getAllByTestId("fila-movimiento")).toHaveLength(2); // el anulado se ve...
+    expect(within(dias[1]).getByTestId("neto-dia")).toHaveTextContent("Neto -Bs 5.00"); // ...pero no suma
+  });
+});
+
+describe("Salir sin guardar en los formularios de Cuentas", () => {
+  it("nuevo movimiento: con un monto escrito, «Volver» pregunta; sin nada, no", async () => {
+    lista([cuentaDe({ id: 1, nombre: "Efectivo Bs" })]);
+    const u = userEvent.setup();
+    renderPantalla(<PaginaMovimientoNuevo />, { ruta: "/cuentas/movimiento", patron: "/cuentas/movimiento" });
+    await screen.findByRole("radiogroup", { name: "Tipo de movimiento" });
+    await u.type(screen.getByLabelText(/^Monto \(/), "40");
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    const d = await screen.findByRole("dialog", { name: "¿Salir sin guardar?" });
+    expect(d).toHaveTextContent("Se perderá el movimiento que estás escribiendo.");
+    await u.click(within(d).getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByLabelText(/^Monto \(/)).toHaveValue("40");
+    await u.clear(screen.getByLabelText(/^Monto \(/));
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("otra-pantalla")).toBeInTheDocument();
+  });
+
+  it("nueva cuenta: con un nombre escrito, «Volver» pregunta", async () => {
+    const u = userEvent.setup();
+    renderPantalla(<PaginaCuentaForm />, { ruta: "/cuentas/nueva" });
+    await u.type(await screen.findByLabelText("Nombre de la cuenta"), "Caja");
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    expect(await screen.findByRole("dialog", { name: "¿Salir sin guardar?" })).toHaveTextContent("Se perderán los datos de la cuenta nueva.");
+  });
+
+  it("editar cuenta: sin cambios no pregunta; con un cambio, sí", async () => {
+    const u = userEvent.setup();
+    m.obtenerCuenta.mockResolvedValue(cuentaDe({ nombre: "Caja" }));
+    m.listarMovimientosCuentas.mockResolvedValue([]);
+    renderPantalla(<PaginaCuentaForm />, { ruta: "/cuentas/1/editar", patron: "/cuentas/:id/editar" });
+    const nombre = await screen.findByLabelText("Nombre de la cuenta");
+    await waitFor(() => expect(nombre).toHaveValue("Caja"));
+    await u.type(nombre, " grande");
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    expect(await screen.findByRole("dialog", { name: "¿Salir sin guardar?" })).toHaveTextContent("Se perderán los cambios de la cuenta.");
+    await u.click(screen.getByRole("button", { name: "Cancelar" }));
+    // devolverlo como estaba = sin cambios: sale directo
+    await u.clear(nombre);
+    await u.type(nombre, "Caja");
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("otra-pantalla")).toBeInTheDocument();
   });
 });

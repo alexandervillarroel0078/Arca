@@ -2,6 +2,7 @@
 // Mismas reglas que el formulario de uno (montos.ts, fechaHora.ts); el servidor manda y guarda todo o nada.
 import type { ErrorFilaVarios, FilaVariosEnvio, PersonaTipo, TipoFilaVarios } from "./api";
 import { erroresFechaHora, normalizarHora, type Ahora } from "./fechaHora";
+import { diaMes } from "../../core/formato";
 import { aMonto, errorDeMonto, type Moneda, type Monto } from "./montos";
 
 export const MAX_FILAS = 30;
@@ -117,4 +118,25 @@ export function erroresDelServidor(detalle: unknown): Record<number, string> | n
     if (typeof x?.fila === "number" && typeof x?.detalle === "string") salida[x.fila] = salida[x.fila] ? `${salida[x.fila]}. ${x.detalle}` : x.detalle;
   }
   return salida;
+}
+
+/** Copia de una fila (mismo tipo, monto, destino, fecha, nota y persona) con su propia clave. */
+export const duplicarFila = (f: Fila): Fila => ({ ...f, clave: siguienteClave++ });
+
+/** ¿Hay algo escrito que se perdería al salir? (más de una fila, o un monto o una nota en la única). */
+export const hayAlgoEscrito = (filas: Fila[]): boolean =>
+  filas.length > 1 || filas.some((f) => f.monto.trim() !== "" || f.nota.trim() !== "");
+
+/** El día anterior a `iso` (AAAA-MM-DD), sin zona horaria. */
+export function diaAnterior(iso: string): string {
+  const [a, m, d] = iso.split("-").map(Number);
+  const x = new Date(Date.UTC(a, m - 1, d - 1));
+  return x.toISOString().slice(0, 10);
+}
+
+/** "Hoy", "Ayer" o "2 dic" (para la fila compacta y los atajos de fecha). */
+export function etiquetaFecha(fecha: string, hoy: string): string {
+  if (fecha === hoy) return "Hoy";
+  if (fecha === diaAnterior(hoy)) return "Ayer";
+  return diaMes(fecha);
 }

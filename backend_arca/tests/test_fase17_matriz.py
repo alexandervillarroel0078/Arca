@@ -406,7 +406,7 @@ CUENTAS_RUTAS = {
     ("PATCH", "/api/cuentas/{cuenta_id}/visibilidad"), ("GET", "/api/cuentas/{cuenta_id}/movimientos"),
     ("POST", "/api/cuentas/{cuenta_id}/depositos"), ("POST", "/api/cuentas/{cuenta_id}/retiros"),
     ("POST", "/api/cuentas/{cuenta_id}/ajustes"),
-    ("POST", "/api/cuentas/{cuenta_id}/varios"),  # varios movimientos en una carga (test_etapa6_cuentas_varios)
+    ("POST", "/api/cuentas/{cuenta_id}/varios"), ("GET", "/api/cuentas/{cuenta_id}/resumen"),  # varios (test_etapa6_cuentas_varios); resumen (test_etapa7_cuentas_resumen)
     # fuente de pago (0010): listas con su filtro propio (test_fuente_pago_*) y acciones con caso de 404
     ("GET", "/api/cuentas/fuentes"), ("GET", "/api/cuentas/por-confirmar"), ("GET", "/api/cuentas/por-confirmar/resumen"),
     ("POST", "/api/cuentas/movimientos/{movimiento_id}/confirmar"),

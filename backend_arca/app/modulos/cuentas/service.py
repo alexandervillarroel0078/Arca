@@ -35,11 +35,11 @@ from app.modulos.cuentas.monedas import (
 from app.modulos.cuentas.schemas import (
     AjusteCrear, Catalogo, CuentaCrear, CuentaEditar, CuentaFuenteOut, CuentaOut, CuentasOut, DepositoCrear,
     MovimientoCuentaOut, MovimientoFechaEditar, PersonaIn, PorConfirmarResumen, RechazoAviso, RetiroCrear, TotalMoneda,
-    TraspasoCrear, VariosCrear, VariosOut,
+    TraspasoCrear, VariosCrear, VariosOut, ResumenCuenta, TramoCuenta,
 )
 from app.modulos.familia.models import Miembro
 from app.modulos.historial import service as historial
-from app.modulos.periodos.calculo import ahora_la_paz
+from app.modulos.periodos.calculo import ahora_la_paz, fecha_local, hoy_la_paz
 from app.modulos.visibilidad import cambios as visib
 from app.modulos.visibilidad import service as vis
 
@@ -1238,3 +1238,104 @@ def fuentes_de(db: Session, ctx: Contexto, clase: str, objs: list) -> dict[int, 
             d["rechazo_cuenta_nombre"] = nom_cuentas[m.cuenta_id]
         out[o.id] = d
     return out
+
+
+# ------------------------------------------------------------------ resumen por tramos (graficas de la cuenta)
+# Cuantos tramos se pueden pedir como maximo en cada agrupacion.
+MAX_TRAMOS = {"dia": 31, "semana": 26, "mes": 24, "anio": 20}
+
+
+def inicio_tramo(d: date, agrupar: str) -> date:
+    """Primer dia del tramo CALENDARIO que contiene `d`. La semana va de lunes a domingo."""
+    if agrupar == "dia":
+        return d
+    if agrupar == "semana":
+        return d - timedelta(days=d.weekday())
+    if agrupar == "mes":
+        return d.replace(day=1)
+    return d.replace(month=1, day=1)
+
+
+def tramo_siguiente(inicio: date, agrupar: str) -> date:
+    if agrupar == "dia":
+        return inicio + timedelta(days=1)
+    if agrupar == "semana":
+        return inicio + timedelta(days=7)
+    if agrupar == "mes":
+        return (inicio + timedelta(days=32)).replace(day=1)
+    return inicio.replace(year=inicio.year + 1)
+
+
+def tramo_anterior(inicio: date, agrupar: str) -> date:
+    if agrupar == "dia":
+        return inicio - timedelta(days=1)
+    if agrupar == "semana":
+        return inicio - timedelta(days=7)
+    if agrupar == "mes":
+        return (inicio - timedelta(days=1)).replace(day=1)
+    return inicio.replace(year=inicio.year - 1)
+
+
+def resumen(db: Session, ctx: Contexto, cuenta_id: int, agrupar: str, cantidad: int) -> ResumenCuenta:
+    """Por cada tramo CALENDARIO (los ultimos `cantidad`, hasta el actual): lo que entro, salio, los traspasos y
+    ajustes aparte, y el saldo al cierre. Mismas reglas que `saldos`: solo activos y confirmados; un traspaso resta en
+    el origen y suma en el destino. No empieza antes del primer tramo de la cuenta (su creacion o su movimiento mas
+    viejo). Los movimientos nunca tienen fecha futura, asi que el ultimo saldo al cierre es el saldo actual."""
+    tope = MAX_TRAMOS[agrupar]
+    if cantidad > tope:
+        raise HTTPException(status_code=422, detail=f"Se pueden pedir hasta {tope} tramos al agrupar por {agrupar}")
+    c = _ver_cuenta(db, ctx, cuenta_id)
+    hoy = hoy_la_paz()
+    actual = inicio_tramo(hoy, agrupar)
+    desde = actual
+    for _ in range(cantidad - 1):
+        desde = tramo_anterior(desde, agrupar)
+    toca = or_(CM.cuenta_id == c.id, CM.cuenta_destino_id == c.id)
+    vivo = and_(toca, CM.anulado.is_(False), CM.estado == "confirmado")
+    mas_viejo = db.scalar(select(func.min(CM.fecha)).where(toca))
+    creada = fecha_local(c.creado_en) if c.creado_en else hoy
+    desde = max(desde, inicio_tramo(min(creada, mas_viejo) if mas_viejo else creada, agrupar))
+
+    # saldo al empezar la ventana: saldo inicial + todo lo anterior
+    efecto = case((CM.cuenta_destino_id == c.id, CM.monto), else_=_efecto_origen())
+    previo = db.scalar(select(func.coalesce(func.sum(efecto), 0)).where(vivo, CM.fecha < desde))
+    saldo = Decimal(c.saldo_inicial) + Decimal(previo)
+
+    # se suma por dia en la base y se reparte en tramos aca: la semana y el año quedan iguales en todos lados
+    filas = db.execute(
+        select(
+            CM.fecha, CM.tipo, CM.sentido, (CM.cuenta_destino_id == c.id).label("entra"),
+            func.sum(CM.monto), func.sum(func.coalesce(CM.comision, 0)),
+        )
+        .where(vivo, CM.fecha >= desde)
+        .group_by(CM.fecha, CM.tipo, CM.sentido, "entra")
+    ).all()
+    cero = Decimal(0)
+    claves = ("entro", "salio", "t_in", "t_out", "ajustes")
+    por_tramo: dict[date, dict[str, Decimal]] = {}
+    for fecha, tipo, sentido, entra, monto, comision in filas:
+        t = por_tramo.setdefault(inicio_tramo(fecha, agrupar), {k: cero for k in claves})
+        if tipo == "deposito":
+            t["entro"] += monto
+        elif tipo == "retiro":
+            t["salio"] += monto + comision
+        elif tipo == "traspaso":
+            t["t_in" if entra else "t_out"] += monto
+        else:
+            t["ajustes"] += monto if sentido == "entrada" else -monto
+
+    m = c.moneda
+    salida = []
+    inicio = desde
+    while inicio <= actual:
+        t = por_tramo.get(inicio, {k: cero for k in claves})
+        variacion = t["entro"] - t["salio"] + t["t_in"] - t["t_out"] + t["ajustes"]
+        saldo += variacion
+        siguiente = tramo_siguiente(inicio, agrupar)
+        salida.append(TramoCuenta(
+            inicio=inicio, fin=siguiente - timedelta(days=1), entro=texto(t["entro"], m), salio=texto(t["salio"], m),
+            traspasos_entrada=texto(t["t_in"], m), traspasos_salida=texto(t["t_out"], m), ajustes=texto(t["ajustes"], m),
+            variacion=texto(variacion, m), saldo_cierre=texto(saldo, m), saldo_negativo=saldo < 0,
+        ))
+        inicio = siguiente
+    return ResumenCuenta(cuenta_id=c.id, moneda=m, agrupar=agrupar, tramos=salida, saldo=texto(saldo, m))

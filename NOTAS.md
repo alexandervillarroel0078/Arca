@@ -2,10 +2,10 @@
 
 ## Cómo retomar
 1. **Qué es:** Arca, app de gastos familiares (backend FastAPI en `backend_arca/`, frontend React + Vite + TS PWA en `web_arca/`, PostgreSQL).
-2. **Dónde está:** backend `arca-backend-djl0.onrender.com` y frontend `arca-web-zn5s.onrender.com` (Render), base en Supabase (Session pooler), repo privado en GitHub. Producción corre `main`, **sin cambios y sin desplegar** desde el módulo Cuentas. El trabajo nuevo está en la rama `modulo-cuentas` (ya subida a GitHub).
+2. **Dónde está:** backend `arca-backend-djl0.onrender.com` y frontend `arca-web-zn5s.onrender.com` (Render), base en Supabase (Session pooler), repo privado en GitHub. Producción corre `main`, con el módulo Cuentas completo (fuente de pago 0010, varios movimientos, gráficas por día/semana/mes/año, pulido visual). Ver el último deploy en Render para saber qué commit está en vivo.
 3. **Desplegar un cambio:** el auto-deploy está apagado: commit y push a `main`, luego deploy manual de cada servicio (dashboard de Render o MCP). Detalle en `DESPLIEGUE.md`, sección 6.
 4. **Pruebas:** `TEST_DATABASE_URL` siempre a `arca_test` en localhost (pytest hace `TRUNCATE CASCADE`: jamás con la URL de Supabase). Cómo correr pytest, Vitest y Playwright: ver Fase 11 y Fase 13 de este archivo.
-5. **Estado de las bases:** la migración **0009** (hora de los movimientos de cuenta) está aplicada solo en `arca_test` y en la base local (`arca`). **Supabase no la tiene**: confirmar con `alembic current` en qué versión está antes de desplegar. Orden de despliegue en `DESPLIEGUE.md`, "Despliegue del módulo Cuentas" y "Despliegue de la hora (0009)".
+5. **Estado de las bases:** el head del repo es **0010**; Supabase está en **0010** (producción corre ese código desde el 2026-11-21). Antes de una migración nueva: respaldo (`DESPLIEGUE.md` 4c) y `alembic current`. Render **no** migra al arrancar: las migraciones se corren desde la PC.
 6. **Pendientes:** sección "Pendientes" al final de este archivo (incluye lo que falta antes del merge de `modulo-cuentas`).
 
 ## Decisiones tomadas (datos que faltaban en el SPEC)
@@ -666,4 +666,5 @@ pytest **1024** (31 nuevas en `tests/test_fuente_pago.py`: confirmado directo, s
   - rate limit general: 120 peticiones por minuto por IP, excluyendo `/salud` y la sincronización;
   - RLS en Supabase como migración **posterior a la 0008** (la 0008 es de Cuentas; probar primero en `arca_test`; el backend usa un rol de Postgres, no la API REST).
 - [ ] **Activar el auto-deploy** cuando se quiera.
+- [ ] **Botón "atrás" del teléfono/navegador:** los formularios de Cuentas preguntan antes de salir con algo escrito (`core/useSalidaProtegida`: Volver, enlaces y recarga), pero el "atrás" no se puede bloquear con `BrowserRouter`. Hace falta migrar a `createBrowserRouter` para usar `useBlocker`.
 - **Hueco conocido, sin arreglar:** el historial revela las entradas anteriores de un registro cuando pasa de privado a familia. Es coherente con la regla (el historial es de solo agregar), solo hay que tenerlo presente.

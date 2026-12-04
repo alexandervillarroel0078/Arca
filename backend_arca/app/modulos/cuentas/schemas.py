@@ -277,3 +277,31 @@ class VariosOut(BaseModel):
     movimientos: list[MovimientoCuentaOut]
     saldo: str
     deja_saldo_negativo: bool
+
+
+# ------------------------------------------------------------------ resumen por tramos (graficas de la cuenta)
+Agrupacion = Literal["dia", "semana", "mes", "anio"]
+
+
+class TramoCuenta(BaseModel):
+    """Un tramo CALENDARIO de la cuenta: un dia, una semana (lunes a domingo), un mes o un año.
+    Solo movimientos activos y confirmados, igual que el saldo."""
+
+    inicio: date  # primer dia del tramo
+    fin: date  # ultimo dia del tramo (puede ser posterior a hoy en el tramo actual)
+    entro: str  # depositos
+    salio: str  # retiros (con su comision de red)
+    traspasos_entrada: str
+    traspasos_salida: str
+    ajustes: str  # neto, con signo
+    variacion: str  # todo lo del tramo, con signo
+    saldo_cierre: str  # saldo al ultimo dia del tramo (o a hoy, en el tramo actual)
+    saldo_negativo: bool
+
+
+class ResumenCuenta(BaseModel):
+    cuenta_id: int
+    moneda: str
+    agrupar: Agrupacion
+    tramos: list[TramoCuenta]  # del mas antiguo al actual; nunca antes del primer tramo de la cuenta
+    saldo: str  # saldo actual (= saldo_cierre del ultimo tramo)

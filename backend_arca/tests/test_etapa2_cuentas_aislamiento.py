@@ -20,6 +20,7 @@ def _rutas_con_ids(a, d, b):
         ("POST", f"/api/cuentas/{a}/reactivar", {}),
         ("PATCH", f"/api/cuentas/{a}/visibilidad", {"visibilidad": "familia"}),
         ("GET", f"/api/cuentas/{a}/movimientos", None),
+        ("GET", f"/api/cuentas/{a}/resumen", None),
         ("POST", f"/api/cuentas/{a}/depositos", {"monto": "1"}),
         ("POST", f"/api/cuentas/{a}/retiros", {"monto": "1"}),
         ("POST", f"/api/cuentas/{a}/ajustes", {"saldo_declarado": "1"}),

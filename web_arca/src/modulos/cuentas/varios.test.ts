@@ -1,7 +1,9 @@
 // Lógica de la carga de varios movimientos: filas nuevas, errores, totales, envío y errores del servidor.
 import { describe, expect, it } from "vitest";
 import { aMonto } from "./montos";
-import { aEnvio, efectoDeFila, erroresDeFila, erroresDelServidor, filaNueva, totales, type Fila } from "./varios";
+import {
+  aEnvio, diaAnterior, duplicarFila, efectoDeFila, erroresDeFila, erroresDelServidor, etiquetaFecha, filaNueva, hayAlgoEscrito, totales, type Fila,
+} from "./varios";
 
 const HOY = "2026-12-03";
 const AHORA = { fecha: HOY, hora: "10:00" };
@@ -76,5 +78,33 @@ describe("erroresDelServidor", () => {
       .toEqual({ 0: "a", 2: "b. c" });
     expect(erroresDelServidor("texto")).toBeNull();
     expect(erroresDelServidor([{ loc: ["body"], msg: "x" }])).toBeNull();
+  });
+});
+
+describe("ayudas de la carga compacta", () => {
+  it("diaAnterior cruza meses y años (incluido el 29 de febrero)", () => {
+    expect(diaAnterior("2026-12-04")).toBe("2026-12-03");
+    expect(diaAnterior("2026-12-01")).toBe("2026-11-30");
+    expect(diaAnterior("2027-01-01")).toBe("2026-12-31");
+    expect(diaAnterior("2028-03-01")).toBe("2028-02-29");
+  });
+  it("etiquetaFecha: Hoy, Ayer o el día corto", () => {
+    expect(etiquetaFecha("2026-12-04", "2026-12-04")).toBe("Hoy");
+    expect(etiquetaFecha("2026-12-03", "2026-12-04")).toBe("Ayer");
+    expect(etiquetaFecha("2026-12-01", "2026-12-04")).toBe("1 dic");
+  });
+  it("duplicarFila copia todo menos la clave", () => {
+    const f = { ...filaNueva("2026-12-04"), monto: "5", nota: "x", tipo: "retiro" as const };
+    const d = duplicarFila(f);
+    expect(d.clave).not.toBe(f.clave);
+    expect({ ...d, clave: 0 }).toEqual({ ...f, clave: 0 });
+  });
+  it("hayAlgoEscrito: una fila vacía no; un monto, una nota o una segunda fila sí", () => {
+    const vacia = filaNueva("2026-12-04");
+    expect(hayAlgoEscrito([vacia])).toBe(false);
+    expect(hayAlgoEscrito([{ ...vacia, monto: " " }])).toBe(false);
+    expect(hayAlgoEscrito([{ ...vacia, monto: "1" }])).toBe(true);
+    expect(hayAlgoEscrito([{ ...vacia, nota: "n" }])).toBe(true);
+    expect(hayAlgoEscrito([vacia, filaNueva("2026-12-04")])).toBe(true);
   });
 });

@@ -1,6 +1,9 @@
 // Cálculos del detalle de una cuenta (funciones puras, con BigInt). Solo cuentan los movimientos NO anulados.
 import type { MovimientoCuenta } from "./api";
+import { diaMes } from "../../core/formato";
+import { diaSemanaCorto } from "../../core/periodo";
 import { aMonto, sumar, type Monto } from "./montos";
+import { diaAnterior } from "./varios";
 
 export interface ResumenMes {
   entro: Monto; // depósitos
@@ -54,4 +57,37 @@ export function sugerenciasDeNombres(movs: MovimientoCuenta[], escrito: string, 
     if (n && !nombres.some((x) => x.toLowerCase() === n.toLowerCase())) nombres.push(n);
   }
   return nombres.filter((n) => n.toLowerCase().includes(base) && n.toLowerCase() !== base).slice(0, max);
+}
+
+export interface GrupoDia {
+  fecha: string; // AAAA-MM-DD
+  movimientos: MovimientoCuenta[];
+  /** Cuánto cambió el saldo ese día (solo activos y confirmados), o null si no hubo ninguno así. */
+  neto: Monto | null;
+}
+
+/**
+ * Agrupa los movimientos por día SIN cambiar su orden (llegan del más reciente al más viejo): un grupo por cada racha
+ * de la misma fecha. El neto suma el efecto de todo lo activo y confirmado (traspasos y ajustes incluidos: es lo que
+ * cambió el saldo ese día).
+ */
+export function agruparPorDia(movs: MovimientoCuenta[]): GrupoDia[] {
+  const grupos: GrupoDia[] = [];
+  for (const m of movs) {
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo && ultimo.fecha === m.fecha) ultimo.movimientos.push(m);
+    else grupos.push({ fecha: m.fecha, movimientos: [m], neto: null });
+  }
+  for (const g of grupos) {
+    const vivos = g.movimientos.filter((m) => !m.anulado && (m.estado ?? "confirmado") === "confirmado");
+    g.neto = vivos.length ? sumar(vivos.map(efectoDe)) : null;
+  }
+  return grupos;
+}
+
+/** Título del día: "Hoy", "Ayer" o "lun 1 dic". */
+export function tituloDia(fecha: string, hoy: string): string {
+  if (fecha === hoy) return "Hoy";
+  if (fecha === diaAnterior(hoy)) return "Ayer";
+  return `${diaSemanaCorto(fecha)} ${diaMes(fecha)}`;
 }

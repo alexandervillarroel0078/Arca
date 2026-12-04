@@ -4,6 +4,9 @@ import { ChipInterruptor } from "../../core/ChipFiltro";
 import Encabezado from "../../core/Encabezado";
 import { Boton, Cargando, ErrorCaja, Tarjeta, Vacio, claseBotonPrimario, useCarga } from "../../core/ui";
 import { listarCuentas, listarMovimientosCuentas } from "./api";
+
+const claseBotonSecundario =
+  "flex items-center justify-center w-full min-h-[48px] px-4 rounded-campo font-semibold bg-white text-stone-900 border-[1.5px] border-stone-300 active:bg-stone-100";
 import BandejaPorConfirmar from "./BandejaPorConfirmar";
 import { BloqueMoneda, CabeceraMovimientos, FilaCuenta, FilaMovimiento } from "./componentes";
 import { cuentasRegistrables } from "./permisos";
@@ -38,16 +41,11 @@ export default function PaginaCuentas() {
             </p>
           )}
 
+          {/* lo de todos los días (registrar) va primero y en verde; crear una cuenta es raro. Sin cuentas donde
+              registrar, crear una es lo principal. */}
           <div className="grid grid-cols-1 gap-2">
-            <Link to="/cuentas/nueva" className={claseBotonPrimario}>Nueva cuenta</Link>
-            {puedeRegistrar && (
-              <Link
-                to="/cuentas/movimiento"
-                className="flex items-center justify-center w-full min-h-[48px] px-4 rounded-campo font-semibold bg-white text-stone-900 border-[1.5px] border-stone-300 active:bg-stone-100"
-              >
-                Registrar movimiento
-              </Link>
-            )}
+            {puedeRegistrar && <Link to="/cuentas/movimiento" className={claseBotonPrimario}>Registrar movimiento</Link>}
+            <Link to="/cuentas/nueva" className={puedeRegistrar ? claseBotonSecundario : claseBotonPrimario}>Nueva cuenta</Link>
           </div>
 
           {datos.cuentas.length === 0 ? (

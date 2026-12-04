@@ -33,6 +33,14 @@ async function abrirCuenta(page: Page, nombre: string) {
   await expect(page.getByRole("heading", { name: nombre, exact: true })).toBeVisible();
 }
 
+/** Textos del menú "⋯" de la cuenta (Historial, Editar, Anular cuenta); lo deja cerrado. */
+async function accionesCuenta(page: Page): Promise<string[]> {
+  await page.getByRole("button", { name: "Opciones de la cuenta" }).click();
+  const textos = await page.getByRole("menu").getByRole("menuitem").allTextContents();
+  await page.keyboard.press("Escape");
+  return textos;
+}
+
 test.describe("Cuentas", () => {
   test("crear una cuenta y registrar depósito, retiro, traspaso y ajuste", async ({ page, request }) => {
     const ana = await crearAdmin(request);
@@ -94,11 +102,14 @@ test.describe("Cuentas", () => {
     await guardar(page).click();
     await expect(saldoCuenta(page)).toHaveText("Bs 90.00");
 
+    // el dueño tiene Historial, Editar y Anular en el menú "⋯" de la cuenta (no sueltos en la tarjeta)
+    expect(await accionesCuenta(page)).toEqual(["Historial", "Editar", "Anular cuenta"]);
+
     // Entró / Salió del mes, con traspasos y ajustes aparte
     await expect(page.getByTestId("entro")).toHaveText("Bs 50.00");
     await expect(page.getByTestId("salio")).toHaveText("Bs 20.00");
-    await expect(page.getByTestId("aparte")).toContainText("traspasos -Bs 30.00");
-    await expect(page.getByTestId("aparte")).toContainText("ajustes por conteo -Bs 10.00");
+    await expect(page.getByTestId("aparte")).toContainText("Traspasos-Bs 30.00");
+    await expect(page.getByTestId("aparte")).toContainText("Ajustes por conteo-Bs 10.00");
     await expect(page.getByTestId("fila-movimiento")).toHaveCount(4);
 
     // La cuenta destino recibió el MISMO monto, y el inicio suma por moneda
@@ -179,8 +190,7 @@ test.describe("Cuentas", () => {
     await page.goto(`/cuentas/${publica.id}`);
     await expect(page.getByRole("heading", { name: "Caja de la familia", exact: true })).toBeVisible();
     await expect(registrarEnEstaCuenta(page)).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Editar" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Anular cuenta" })).toHaveCount(0);
+    expect(await accionesCuenta(page)).toEqual(["Historial"]); // ve, pero no edita ni anula
   });
 
   test("saldo negativo: se permite, se ve en rojo con aviso y no bloquea", async ({ page, request }) => {
@@ -212,8 +222,7 @@ test.describe("Cuentas", () => {
     await entrarRapido(page, beto);
     await page.goto(`/cuentas/${c.id}`);
     await expect(registrarEnEstaCuenta(page)).toBeVisible(); // encargado: registra
-    await expect(page.getByRole("link", { name: "Editar" })).toHaveCount(0); // pero no edita
-    await expect(page.getByRole("button", { name: "Anular cuenta" })).toHaveCount(0);
+    expect(await accionesCuenta(page)).toEqual(["Historial"]); // pero no edita ni anula la cuenta
     const fila = page.getByTestId("fila-movimiento").filter({ hasText: "Del dueño" });
     const menu = await abrirMenuFila(fila);
     await expect(menu.getByRole("menuitem", { name: "Anular", exact: true })).toBeVisible();

@@ -9,7 +9,7 @@ from app.modulos.cuentas import service
 from app.modulos.cuentas.schemas import (
     AjusteCrear, Catalogo, ConfirmarIn, CuentaCrear, CuentaEditar, CuentaFuenteOut, CuentaOut, CuentasOut,
     DepositoCrear, MovimientoCuentaOut, MovimientoFechaEditar, PorConfirmarResumen, RechazarIn, RetiroCrear,
-    TraspasoCrear, VariosCrear, VariosOut,
+    TraspasoCrear, VariosCrear, VariosOut, Agrupacion, ResumenCuenta,
 )
 from app.modulos.visibilidad.cambios import VisibilidadCambiar
 
@@ -151,6 +151,15 @@ def movimientos_de(
     desplazamiento: int = Query(default=0, ge=0),
 ):
     return service.listar_movimientos(db, ctx, cuenta_id, tipo, ver_anulados, limite, desplazamiento, desde, hasta)
+
+
+@router.get("/{cuenta_id}/resumen", response_model=ResumenCuenta)
+def resumen(
+    cuenta_id: int, db: DbSession, ctx: Ctx, agrupar: Agrupacion = "mes", cantidad: int = Query(default=6, ge=1, le=31),
+):
+    """Graficas de la cuenta: por dia, semana (lunes a domingo), mes o año CALENDARIO, lo que entro y salio,
+    traspasos y ajustes aparte, y el saldo al cierre. Tope de tramos segun la agrupacion (ver service.MAX_TRAMOS)."""
+    return service.resumen(db, ctx, cuenta_id, agrupar, cantidad)
 
 
 @router.post("/{cuenta_id}/depositos", response_model=MovimientoCuentaOut, status_code=201)

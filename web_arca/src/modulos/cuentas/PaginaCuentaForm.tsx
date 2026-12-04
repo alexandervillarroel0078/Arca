@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useAviso } from "../../core/Aviso";
 import Encabezado, { AccionFija } from "../../core/Encabezado";
 import { Boton, Campo, Cargando, ErrorCaja, claseInput, useCarga } from "../../core/ui";
+import { useSalidaProtegida } from "../../core/useSalidaProtegida";
 import { nuevoUuid } from "../../core/uuid";
 import { useAuth } from "../auth/AuthContext";
 import { listarMiembros } from "../familia/api";
@@ -52,13 +53,20 @@ export default function PaginaCuentaForm() {
   const cargado = useRef(false);
 
   const c = existente.datos;
+  // cómo estaba el formulario al abrirlo: salir sin cambios no pregunta nada
+  const foto = (x: { f: FormCuenta; vis: Seleccion; encargado: number | null }) => JSON.stringify(x);
+  const inicial = useRef<string | null>(editando ? null : foto({ f: VACIO, vis, encargado: null }));
   useEffect(() => {
     if (cargado.current || !c) return;
     cargado.current = true;
-    setF(desdeCuenta(c));
-    setVis({ visibilidad: c.visibilidad, compartido_con: c.compartido_con });
-    setEncargado(c.encargado_id);
+    const desde = { f: desdeCuenta(c), vis: { visibilidad: c.visibilidad, compartido_con: c.compartido_con }, encargado: c.encargado_id };
+    inicial.current = foto(desde);
+    setF(desde.f);
+    setVis(desde.vis);
+    setEncargado(desde.encargado);
   }, [c]);
+  const cambiado = inicial.current !== null && foto({ f, vis, encargado }) !== inicial.current;
+  const salida = useSalidaProtegida(cambiado, editando ? "Se perderán los cambios de la cuenta." : "Se perderán los datos de la cuenta nueva.");
 
   const bancos = lista.datos?.bancos ?? BANCOS_INICIALES;
   const plataformas = lista.datos?.plataformas ?? PLATAFORMAS_INICIALES;
@@ -135,7 +143,8 @@ export default function PaginaCuentaForm() {
 
   return (
     <div className="space-y-4">
-      <Encabezado titulo={editando ? "Editar cuenta" : "Nueva cuenta"} volverA={editando ? `/cuentas/${id}` : "/cuentas"} />
+      <Encabezado titulo={editando ? "Editar cuenta" : "Nueva cuenta"} volverA={editando ? `/cuentas/${id}` : "/cuentas"} antesDeVolver={salida.antesDeVolver} />
+      {salida.dialogo}
 
       <Campo etiqueta="Nombre de la cuenta" error={m("nombre")}>
         <input className={claseInput} maxLength={80} autoComplete="off" value={f.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} placeholder="Ej.: Caja de ahorro Unión" />

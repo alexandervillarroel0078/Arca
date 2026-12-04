@@ -84,17 +84,18 @@ export function FilaCuenta({ c }: { c: Cuenta }) {
       <Link
         to={`/cuentas/${c.id}`}
         data-testid="fila-cuenta"
-        className={`flex items-center gap-3 min-h-[68px] rounded-tarjeta border border-stone-200 bg-white p-3 active:bg-stone-100 ${c.anulado ? "opacity-60" : ""}`}
+        className={`flex items-start gap-3 min-h-[68px] rounded-tarjeta border border-stone-200 bg-white p-3 active:bg-stone-100 ${c.anulado ? "opacity-60" : ""}`}
       >
         <span aria-hidden className="shrink-0 w-11 h-11 rounded-2xl bg-arca-claro flex items-center justify-center text-2xl">{ICONO_TIPO[c.tipo]}</span>
         <span className="flex-1 min-w-0">
-          {/* truncados A PROPOSITO (la prueba visual los acepta solo con esta marca); el texto completo queda en `title` */}
-          <span className="block font-titulo font-bold truncate" data-truncado="a-proposito" title={c.nombre}>{c.nombre}{c.anulado && " (anulada)"}</span>
-          <span className="block text-sm text-stone-600 truncate" data-truncado="a-proposito" title={descripcionCuenta(c)}>{descripcionCuenta(c)}</span>
+          {/* el nombre se lee COMPLETO (puede ocupar dos líneas); el saldo va debajo, a la derecha, sin quitarle lugar */}
+          <span className="block font-titulo font-bold break-words">{c.nombre}{c.anulado && " (anulada)"}</span>
+          <span className="flex items-baseline justify-between gap-2">
+            {/* truncado A PROPOSITO (la prueba visual lo acepta solo con esta marca); el texto completo queda en `title` */}
+            <span className="min-w-0 text-sm text-stone-600 truncate" data-truncado="a-proposito" title={descripcionCuenta(c)}>{descripcionCuenta(c)}</span>
+            <span className="shrink-0 text-right"><Saldo texto={c.saldo} moneda={c.moneda} /></span>
+          </span>
           {etiqueta && <span className="block text-xs font-semibold text-stone-600">{etiqueta}</span>}
-        </span>
-        <span className="text-right shrink-0">
-          <Saldo texto={c.saldo} moneda={c.moneda} />
         </span>
       </Link>
     </li>

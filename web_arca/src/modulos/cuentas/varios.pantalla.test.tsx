@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorApi } from "../../core/api";
 import { hoyLaPazISO } from "../../core/formato";
+import { diaAnterior } from "./varios";
 import { admin, renderPantalla } from "../../test/ayudas";
 import { cuentaDe, mov } from "../../test/cuentas";
 import type { Yo } from "../auth/api";
@@ -83,6 +84,7 @@ describe("Registrar varios", () => {
     const u = userEvent.setup();
     await abrir();
     await u.click(screen.getByRole("button", { name: "+ Agregar movimiento" }));
+    await u.click(screen.getByRole("button", { name: /^Movimiento 1: .*Editar$/ })); // la 1 quedó compacta: se abre
     await u.type(screen.getByLabelText("Monto del movimiento 1"), "5");
     await u.click(screen.getByRole("button", { name: "Guardar 2 movimientos" }));
     expect(within(filas()[1]).getByText("Escribe el monto")).toBeInTheDocument();
@@ -136,5 +138,116 @@ describe("Registrar varios", () => {
     renderPantalla(<PaginaMovimientosVarios />, { ruta: "/cuentas/1/varios", patron: "/cuentas/:id/varios" });
     expect(await screen.findByText(/Solo el dueño o el encargado/)).toBeInTheDocument();
     expect(screen.queryByTestId("fila-varios")).not.toBeInTheDocument();
+  });
+
+  it("acordeón: solo la fila que se edita está abierta; las demás son una línea con signo, fecha y nota", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    await u.click(within(screen.getByRole("radiogroup", { name: "Tipo del movimiento 1" })).getByRole("radio", { name: "Retiro" }));
+    await u.type(screen.getByLabelText("Monto del movimiento 1"), "12");
+    await u.type(screen.getByLabelText("Nota del movimiento 1"), "mercado");
+    await u.click(screen.getByRole("button", { name: "+ Agregar movimiento" }));
+    // la nueva está abierta, con el foco en su monto; la 1 quedó compacta
+    expect(screen.getByLabelText("Monto del movimiento 2")).toHaveFocus();
+    expect(screen.queryByLabelText("Monto del movimiento 1")).not.toBeInTheDocument();
+    const compacta = screen.getByRole("button", { name: /^Movimiento 1: / });
+    expect(compacta).toHaveAccessibleName(/Retiro −Bs 12\.00, Hoy, mercado\. Editar/);
+    expect(screen.getByRole("radiogroup", { name: "Tipo del movimiento 2" })).toBeInTheDocument(); // copia el tipo
+    // tocar la compacta la abre y cierra la otra
+    await u.click(compacta);
+    expect(screen.getByLabelText("Monto del movimiento 1")).toHaveValue("12");
+    expect(screen.queryByLabelText("Monto del movimiento 2")).not.toBeInTheDocument();
+  });
+
+  it("Enter: del monto a la nota, y de la nota a una fila nueva", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    await u.type(screen.getByLabelText("Monto del movimiento 1"), "10{Enter}");
+    expect(screen.getByLabelText("Nota del movimiento 1")).toHaveFocus();
+    await u.type(screen.getByLabelText("Nota del movimiento 1"), "uno{Enter}");
+    expect(filas()).toHaveLength(2);
+    expect(screen.getByLabelText("Monto del movimiento 2")).toHaveFocus();
+  });
+
+  it("el resumen va junto al botón de guardar", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    await u.type(screen.getByLabelText("Monto del movimiento 1"), "25");
+    const boton = screen.getByRole("button", { name: "Guardar 1 movimiento" });
+    expect(boton.parentElement).toContainElement(screen.getByTestId("resumen-varios"));
+    expect(screen.getByTestId("resumen-varios")).toHaveTextContent("+Bs 25.00");
+    expect(screen.getByTestId("saldo-despues")).toHaveTextContent("Bs 125.00");
+  });
+
+  it("fecha: atajos Hoy y Ayer, y la fila compacta dice «Ayer»", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    const hoy = screen.getByRole("button", { name: "Hoy" });
+    expect(hoy).toHaveAttribute("aria-pressed", "true");
+    await u.click(screen.getByRole("button", { name: "Ayer" }));
+    expect(screen.getByLabelText("Otra fecha del movimiento 1")).toHaveValue(diaAnterior(hoyLaPazISO()));
+    await u.type(screen.getByLabelText("Monto del movimiento 1"), "3");
+    await u.click(screen.getByRole("button", { name: "+ Agregar movimiento" }));
+    expect(screen.getByRole("button", { name: /^Movimiento 1: / })).toHaveAccessibleName(/, Ayer\./);
+    // la fila nueva copia la fecha de la anterior
+    expect(screen.getByRole("button", { name: "Ayer" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("duplicar copia la fila debajo y la abre", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    await u.type(screen.getByLabelText("Monto del movimiento 1"), "40");
+    await u.type(screen.getByLabelText("Nota del movimiento 1"), "pasaje");
+    await u.click(screen.getByRole("button", { name: "Duplicar movimiento 1" }));
+    expect(filas()).toHaveLength(2);
+    expect(screen.getByLabelText("Monto del movimiento 2")).toHaveValue("40");
+    expect(screen.getByLabelText("Nota del movimiento 2")).toHaveValue("pasaje");
+    expect(screen.getByTestId("resumen-varios")).toHaveTextContent("+Bs 80.00");
+  });
+
+  it("quitar se puede deshacer", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    await u.type(screen.getByLabelText("Monto del movimiento 1"), "7");
+    await u.click(screen.getByRole("button", { name: "+ Agregar movimiento" }));
+    await u.click(screen.getByRole("button", { name: /^Movimiento 1: / }));
+    await u.click(screen.getByRole("button", { name: "Quitar movimiento 1" }));
+    expect(filas()).toHaveLength(1);
+    await u.click(await screen.findByRole("button", { name: "Deshacer" }));
+    expect(filas()).toHaveLength(2);
+    expect(screen.getByLabelText("Monto del movimiento 1")).toHaveValue("7"); // vuelve a su lugar, abierta
+  });
+
+  it("con errores, la fila compacta muestra el error y se abre la primera con error", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    await u.click(screen.getByRole("button", { name: "+ Agregar movimiento" }));
+    await u.type(screen.getByLabelText("Monto del movimiento 2"), "5");
+    await u.click(screen.getByRole("button", { name: "Guardar 2 movimientos" }));
+    expect(screen.getByLabelText("Monto del movimiento 1")).toBeInTheDocument(); // se abrió la 1 (sin monto)
+    expect(screen.queryByLabelText("Monto del movimiento 2")).not.toBeInTheDocument();
+    expect(m.registrarVarios).not.toHaveBeenCalled();
+  });
+
+  it("salir con algo escrito pregunta; Cancelar se queda y Confirmar sale", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    await u.type(screen.getByLabelText("Monto del movimiento 1"), "9");
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    const dialogo = await screen.findByRole("dialog", { name: "¿Salir sin guardar?" });
+    expect(dialogo).toHaveTextContent("1 movimiento sin guardar");
+    await u.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByLabelText("Monto del movimiento 1")).toHaveValue("9");
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    await u.click(within(await screen.findByRole("dialog", { name: "¿Salir sin guardar?" })).getByRole("button", { name: "Confirmar" }));
+    expect(await screen.findByTestId("ruta-actual")).toHaveTextContent("/cuentas/1");
+  });
+
+  it("sin nada escrito, «Volver» no pregunta", async () => {
+    const u = userEvent.setup();
+    await abrir();
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("ruta-actual")).toHaveTextContent("/cuentas/1");
   });
 });

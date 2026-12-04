@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cuentaDe, mov } from "../../test/cuentas";
 import { aTexto } from "./montos";
 import { permisosDeCuenta, puedeAnularMovimiento, cuentasRegistrables, destinosDeTraspaso } from "./permisos";
-import { clavePersona, filtrarPorPersona, limitesDeMes, personasDe, resumenMes, sugerenciasDeNombres } from "./resumen";
+import { agruparPorDia, clavePersona, filtrarPorPersona, limitesDeMes, personasDe, resumenMes, sugerenciasDeNombres, tituloDia } from "./resumen";
 
 describe("detalle: Entró / Salió del mes", () => {
   it("Entró = depósitos; Salió = retiros + comisión; traspasos y ajustes aparte", () => {
@@ -82,5 +82,28 @@ describe("permisos en la interfaz: solo lo que dice la API", () => {
     expect(cuentasRegistrables(cuentas).map((c) => c.id)).toEqual([1, 2, 3]);
     expect(destinosDeTraspaso(a, cuentas).map((c) => c.id)).toEqual([2]);
     expect(destinosDeTraspaso(undefined, cuentas)).toEqual([]);
+  });
+});
+
+describe("agruparPorDia y tituloDia", () => {
+  it("agrupa por racha de fecha sin cambiar el orden; el neto suma solo lo activo y confirmado", () => {
+    const g = agruparPorDia([
+      mov({ id: 1, fecha: "2026-12-04", efecto: "10.00" }),
+      mov({ id: 2, fecha: "2026-12-04", efecto: "-3.00", tipo: "retiro" }),
+      mov({ id: 3, fecha: "2026-12-03", efecto: "5.00", estado: "pendiente" }),
+      mov({ id: 4, fecha: "2026-12-01", efecto: "-40.00", tipo: "traspaso" }),
+    ]);
+    expect(g.map((x) => [x.fecha, x.movimientos.map((m) => m.id)])).toEqual([
+      ["2026-12-04", [1, 2]], ["2026-12-03", [3]], ["2026-12-01", [4]],
+    ]);
+    expect(g.map((x) => (x.neto === null ? null : aTexto(x.neto, "BS")))).toEqual(["7.00", null, "-40.00"]); // el pendiente no suma
+  });
+  it("sin movimientos, sin grupos", () => {
+    expect(agruparPorDia([])).toEqual([]);
+  });
+  it("título: Hoy, Ayer (también cruzando el mes) o día de la semana y fecha", () => {
+    expect(tituloDia("2026-12-04", "2026-12-04")).toBe("Hoy");
+    expect(tituloDia("2026-11-30", "2026-12-01")).toBe("Ayer");
+    expect(tituloDia("2026-11-30", "2026-12-04")).toBe("lun 30 nov");
   });
 });
